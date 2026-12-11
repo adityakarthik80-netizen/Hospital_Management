@@ -1,0 +1,113 @@
+{
+  "info": {
+    "name": "Hospital Management System API",
+    "_postman_id": "7a3d63e1-7d41-4f5d-9b3d-2ef35d37a001",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:5000" },
+    { "key": "name", "value": "Demo Patient" },
+    { "key": "email", "value": "patient@example.com" },
+    { "key": "password", "value": "replace-with-a-password" },
+    { "key": "phone", "value": "9876543210" },
+    { "key": "challenge", "value": "" },
+    { "key": "requestId", "value": "" },
+    { "key": "accessToken", "value": "" },
+    { "key": "token", "value": "" },
+    { "key": "userId", "value": "" },
+    { "key": "adminKey", "value": "replace-me" }
+  ],
+  "item": [
+    {
+      "name": "Health check",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/health"
+      }
+    },
+    {
+      "name": "Register patient",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"name\":\"{{name}}\",\"email\":\"{{email}}\",\"password\":\"{{password}}\",\"phone\":\"{{phone}}\",\"role\":\"patient\"}"
+        },
+        "url": "{{baseUrl}}/api/auth/register"
+      }
+    },
+    {
+      "name": "Login - send OTP",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "if (pm.response.code === 200) {",
+              "  const data = pm.response.json();",
+              "  pm.collectionVariables.set('challenge', data.challenge);",
+              "  pm.collectionVariables.set('requestId', data.requestId);",
+              "}"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"phone\":\"{{phone}}\",\"role\":\"patient\"}"
+        },
+        "url": "{{baseUrl}}/api/auth/login"
+      }
+    },
+    {
+      "name": "Verify MSG91 access token - save JWT",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "if (pm.response.code === 200) pm.collectionVariables.set('token', pm.response.json().token);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"challenge\":\"{{challenge}}\",\"accessToken\":\"{{accessToken}}\"}"
+        },
+        "url": "{{baseUrl}}/api/auth/verify-otp"
+      }
+    },
+    {
+      "name": "Current user",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+        "url": "{{baseUrl}}/api/users/me"
+      }
+    },
+    {
+      "name": "List pending staff (admin)",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "x-admin-key", "value": "{{adminKey}}" }],
+        "url": "{{baseUrl}}/api/admin/pending"
+      }
+    },
+    {
+      "name": "Approve staff (admin)",
+      "request": {
+        "method": "PATCH",
+        "header": [{ "key": "x-admin-key", "value": "{{adminKey}}" }],
+        "url": "{{baseUrl}}/api/admin/users/{{userId}}/approve"
+      }
+    }
+  ]
+}
