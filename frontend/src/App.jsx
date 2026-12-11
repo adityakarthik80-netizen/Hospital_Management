@@ -5,6 +5,7 @@ import {
   Navigate,
   Route,
   Routes,
+  useLocation,
   useNavigate
 } from "react-router-dom";
 import api from "./api";
@@ -54,29 +55,45 @@ function AuthProvider({ children }) {
 
 function Layout({ children }) {
   const { user, logout } = useAuth();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const showBack = location.pathname !== "/";
 
   return (
     <>
       <header>
-        <Link className="brand" to="/">CarePoint</Link>
+        <div className="brand-group">
+          {showBack && (
+            <button
+              className="back-arrow"
+              type="button"
+              aria-label="Go back"
+              title="Go back"
+              onClick={() => navigate(window.history.state?.idx > 0 ? -1 : "/")}
+            >
+              â†
+            </button>
+          )}
+          <Link className="brand" to="/">My Hospital Hub</Link>
+        </div>
 
         <nav>
           {user ? (
             <>
-              <span>{user.name} · {user.role}</span>
+              <span>{user.name} Â· {user.role}</span>
               <button className="small secondary" onClick={logout}>
                 Logout
               </button>
             </>
           ) : (
-            <Link to="/roles">Login / Register</Link>
+            <Link className="nav-cta" to="/roles">Login / Register</Link>
           )}
         </nav>
       </header>
 
       <main>{children}</main>
 
-      <footer>CarePoint Hospital · Secure access demo</footer>
+      <footer>My Hospital Hub Â· Secure access demo</footer>
     </>
   );
 }
@@ -87,22 +104,26 @@ function Home() {
   return (
     <section className="hero">
       <div className="hero-copy">
-        <p className="eyebrow">CARE THAT CONNECTS</p>
-        <h1>Healthcare access, made simpler.</h1>
+        <p className="hero-kicker"><span /> CARE THAT CONNECTS</p>
+        <h1>Better care starts with <span>one hub.</span></h1>
         <p>
           A secure portal for patients, doctors and receptionists
           to access the right tools for their role.
         </p>
-        <Link className="button" to="/roles">Get started</Link>
+        <div className="hero-actions">
+          <Link className="button" to="/roles">Explore your portal <span aria-hidden="true">â†’</span></Link>
+          <span className="hero-note">Simple access. Connected care.</span>
+        </div>
       </div>
 
       <div className="hero-art">
         <img
-          src="https://images.unsplash.com/photo-1586773860418-d37222d8fce3?auto=format&fit=crop&w=900&q=85"
-          alt="Modern hospital building"
+          src="https://cfls.b-cdn.net/stem-cell-clinics/mayo-clinic-arizona/primary.jpg"
+          alt="Bright, modern hospital lobby"
         />
         <div className="hero-art-overlay">
-          <h2>Your health.<br />Our priority.</h2>
+          <span className="image-label">MY HOSPITAL HUB</span>
+          <h2>Care that feels<br />closer.</h2>
           <p>One connected care team.</p>
         </div>
       </div>
@@ -115,7 +136,7 @@ function Home() {
 function Roles() {
   return (
     <section className="narrow">
-      <p className="eyebrow">WELCOME TO CAREPOINT</p>
+      <p className="eyebrow">WELCOME TO MY HOSPITAL HUB</p>
       <h1>Choose your role</h1>
       <p className="muted">
         Continue to sign in or create an account.
@@ -129,21 +150,21 @@ function Roles() {
             to={`/auth/${role}`}
           >
             <div className="role-icon">
-              {role === "patient" ? "♡" :
-                role === "doctor" ? "⚕" : "▣"}
+              {role === "patient" ? "â™¡" :
+                role === "doctor" ? "âš•" : "â–£"}
             </div>
 
             <h2>
               {role[0].toUpperCase() + role.slice(1)}
             </h2>
 
-            <span>Continue →</span>
+            <span>Continue â†’</span>
           </Link>
         ))}
       </div>
 
       <p className="hint">
-        Doctor and receptionist registrations require administrator approval.
+        Patients, doctors, and receptionists can sign in after creating an account.
       </p>
     </section>
   );
@@ -166,86 +187,13 @@ function AuthPage() {
     phone: ""
   });
 
-  // Backend challenge and MSG91 request ID are different values.
+  // The challenge binds this login attempt to the OTP request on the backend.
   const [challenge, setChallenge] = useState("");
-  const [msg91ReqId, setMsg91ReqId] = useState("");
 
   const [otp, setOtp] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [widgetReady, setWidgetReady] = useState(false);
-
-  // ---------------- LOAD MSG91 WIDGET ----------------
-
-  useEffect(() => {
-    let disposed = false;
-    let script;
-
-    api.get("/auth/otp-config")
-      .then(({ data }) => {
-        if (disposed) return;
-
-        script = document.createElement("script");
-
-        script.src = "https://verify.msg91.com/otp-provider.js";
-        script.async = true;
-
-        script.onload = () => {
-          if (disposed) return;
-
-          if (typeof window.initSendOTP !== "function") {
-            setError(
-              "MSG91 phone verification could not be initialized."
-            );
-            return;
-          }
-
-          window.initSendOTP({
-            widgetId: data.widgetId,
-            tokenAuth: data.tokenAuth,
-            exposeMethods: true,
-
-            success: () => {
-              setError("");
-            },
-
-            failure: (err) => {
-              console.error("MSG91 widget error:", err);
-              setError(
-                "MSG91 could not complete phone verification. Please try again."
-              );
-            }
-          });
-
-          setWidgetReady(true);
-        };
-
-        script.onerror = () => {
-          setError(
-            "Could not load the MSG91 phone verification service."
-          );
-        };
-
-        document.body.appendChild(script);
-      })
-      .catch((err) => {
-        console.error("MSG91 configuration error:", err);
-
-        setError(
-          err.response?.data?.message ||
-          "Phone verification is not configured on the server."
-        );
-      });
-
-    return () => {
-      disposed = true;
-
-      if (script) {
-        script.remove();
-      }
-    };
-  }, []);
 
   // ---------------- FORM INPUT ----------------
 
@@ -275,15 +223,6 @@ function AuthPage() {
         setMessage(r.data.message);
         setMode("login");
       } else {
-        if (
-          !widgetReady ||
-          typeof window.verifyOtp !== "function"
-        ) {
-          throw new Error(
-            "MSG91 phone verification is still loading. Please try again."
-          );
-        }
-
         const enteredPhone = form.phone.replace(/\D/g, "");
         const phone = enteredPhone.length === 10
           ? `91${enteredPhone}`
@@ -305,8 +244,7 @@ function AuthPage() {
           );
         }
 
-        // The backend sends the OTP to the account phone and binds this ID to the challenge.
-        setMsg91ReqId(r.data.requestId);
+        // The backend sends the OTP and binds its request ID to the signed challenge.
         setChallenge(r.data.challenge);
         setMessage(r.data.message);
       }
@@ -333,76 +271,14 @@ function AuthPage() {
     setMessage("");
 
     try {
-      if (typeof window.verifyOtp !== "function") {
-        throw new Error(
-          "MSG91 phone verification is not ready."
-        );
-      }
-
-      if (!msg91ReqId) {
-        throw new Error(
-          "MSG91 request ID is missing. Please send OTP again."
-        );
-      }
-
       if (!/^\d{6}$/.test(otp.trim())) {
         throw new Error("Please enter the 6-digit OTP.");
       }
 
-      // Verify using the request ID bound to the backend login challenge.
-      const accessToken = await new Promise((resolve, reject) => {
-        window.verifyOtp(
-          otp.trim(),
-
-          (data) => {
-            const candidates = [
-              data?.accessToken,
-              data?.access_token,
-              data?.["access-token"],
-              data?.token,
-
-              data?.data?.accessToken,
-              data?.data?.access_token,
-              data?.data?.["access-token"],
-              data?.data?.token,
-              typeof data?.message === "string" && data.message.startsWith("eyJ")
-                ? data.message
-                : null,
-              typeof data?.data?.message === "string" && data.data.message.startsWith("eyJ")
-                ? data.data.message
-                : null
-            ];
-
-            const token = candidates.find(
-              (value) =>
-                typeof value === "string" &&
-                value.trim()
-            );
-
-            if (token) {
-              resolve(token);
-            } else {
-              reject(
-                new Error(
-                  "MSG91 did not return a verification access token."
-                )
-              );
-            }
-          },
-
-          (err) => {
-            console.error("MSG91 OTP verification error:", err);
-            reject(err);
-          },
-
-          msg91ReqId
-        );
-      });
-
-      // Send the MSG91 access token to your backend.
+      // The server verifies the OTP against MSG91 using the request ID in the challenge.
       const r = await api.post("/auth/verify-otp", {
         challenge,
-        accessToken
+        otp: otp.trim()
       });
 
       // Create hospital application login session.
@@ -428,7 +304,7 @@ function AuthPage() {
   return (
     <section className="auth-card">
       <Link to="/roles" className="back">
-        ← All roles
+        â† All roles
       </Link>
 
       <p className="eyebrow">
@@ -538,10 +414,7 @@ function AuthPage() {
           </p>
 
           <button
-            disabled={
-              busy ||
-              (mode === "login" && !widgetReady)
-            }
+            disabled={busy}
           >
             {busy
               ? "Please wait..."

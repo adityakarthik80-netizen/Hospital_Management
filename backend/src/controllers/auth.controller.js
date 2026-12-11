@@ -1,7 +1,7 @@
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import User from "../models/User.js";
-import { getAccessTokenRequestId, sendWidgetOtp, verifyWidgetAccessToken } from "../services/msg91.js";
+import { getAccessTokenRequestId, sendWidgetOtp, verifyWidgetAccessToken, verifyWidgetOtp } from "../services/msg91.js";
 import { normalizePhone } from "../utils/phone.js";
 
 const publicUser = (user) => ({
@@ -23,10 +23,10 @@ export async function register(req, res) {
       return res.status(409).json({ message: "An account with this email or phone already exists" });
     }
     const passwordHash = await bcrypt.hash(password, 12);
-    const status = role === "patient" ? "active" : "pending";
+    const status = "active";
     const user = await User.create({ name: name.trim(), email: normalizedEmail, passwordHash, phone, role, status });
     return res.status(201).json({
-      message: status === "pending" ? "Registration submitted. Your account requires administrator approval." : "Patient account created. You can now log in.",
+      message: "Account created. You can now log in.",
       user: publicUser(user)
     });
   } catch (error) {
@@ -48,7 +48,11 @@ export async function login(req, res) {
     const user = await User.findOne({ phone, role }) ||
       (localIndianPhone ? await User.findOne({ phone: localIndianPhone, role }) : null);
     if (!user) return res.status(401).json({ message: "No account found for this phone number and role" });
-    if (user.status === "pending") return res.status(403).json({ message: "Your account is awaiting administrator approval" });
+    // Staff approval was removed. Activate existing pending staff accounts the next time they log in.
+    if (user.status === "pending") {
+      user.status = "active";
+      await user.save();
+    }
     if (user.status !== "active") return res.status(403).json({ message: "This account is not active. Contact support." });
     if (user.phone !== phone) {
       user.phone = phone;
@@ -74,15 +78,22 @@ export async function login(req, res) {
     });
   } catch (error) {
     console.error("Could not start phone login:", error.message);
-    return res.status(500).json({ message: "Could not start login verification" });
+    const providerMessage = error.message.includes("IPBlocked")
+      ? "MSG91 blocked this server IP. This app now uses the Authkey for server-side OTP requests. Check that the backend server's public IP is allowed in the Authkey IP security settings."
+      : error.message.startsWith("MSG91 ")
+        ? error.message
+        : "Could not start login verification. Check the server configuration and try again.";
+    return res.status(502).json({
+      message: providerMessage
+    });
   }
 }
 
 export async function verifyOtp(req, res) {
   try {
-    const { challenge, accessToken } = req.body;
-    if (!challenge || typeof accessToken !== "string" || !accessToken.trim()) {
-      return res.status(400).json({ message: "A login challenge and verified OTP access token are required" });
+    const { challenge, otp } = req.body;
+    if (!challenge || typeof otp !== "string" || !/^\d{6}$/.test(otp.trim())) {
+      return res.status(400).json({ message: "A login challenge and 6-digit OTP are required" });
     }
     let claims;
     try {
@@ -100,6 +111,7 @@ export async function verifyOtp(req, res) {
       return res.status(400).json({ message: "Login challenge is invalid or expired. Please try again." });
     }
 
+    const accessToken = await verifyWidgetOtp(claims.msg91RequestId, otp.trim());
     await verifyWidgetAccessToken(accessToken);
     if (getAccessTokenRequestId(accessToken) !== claims.msg91RequestId) {
       return res.status(401).json({ message: "The verified OTP does not belong to this login request" });
@@ -111,6 +123,9 @@ export async function verifyOtp(req, res) {
     return res.json({ message: "Login successful", token, user: publicUser(user) });
   } catch (error) {
     console.error("OTP verification failed:", error.message);
-    return res.status(502).json({ message: "Could not verify the OTP with MSG91. Please try again." });
+    const message = error.message.includes("IPBlocked")
+      ? "MSG91 blocked this server IP. Check that the backend server's public IP is allowed in the Authkey IP security settings."
+      : "Could not verify the OTP with MSG91. Please try again.";
+    return res.status(502).json({ message });
   }
 }

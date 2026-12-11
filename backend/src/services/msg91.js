@@ -1,29 +1,32 @@
-const MSG91_WIDGET_API = "https://control.msg91.com/api/v5/widget";
+const MSG91_WIDGET_API = "https://api.msg91.com/api/v5/widget";
 
-async function postWidgetRequest(endpoint, tokenAuth, body) {
+async function postWidgetRequest(endpoint, body, authKey) {
   const response = await fetch(`${MSG91_WIDGET_API}/${endpoint}`, {
     method: "POST",
     signal: AbortSignal.timeout(10000),
     headers: {
       "Content-Type": "application/json",
-      tokenAuth
+      authkey: authKey
     },
     body: JSON.stringify(body)
   });
   const result = await response.json();
   if (!response.ok || result?.type !== "success") {
-    throw new Error(`MSG91 ${endpoint} failed with status ${response.status}`);
+    const providerMessage = [result?.message, result?.error, result?.detail]
+      .find((value) => typeof value === "string" && value.trim());
+    throw new Error(
+      `MSG91 ${endpoint} failed: ${providerMessage || `HTTP ${response.status}`}`
+    );
   }
   return result;
 }
 
 export async function sendWidgetOtp(phone) {
-  const { widgetId, tokenAuth } = getWidgetConfig();
-  const result = await postWidgetRequest("sendOtp", tokenAuth, {
-    tokenAuth,
+  const { widgetId, authKey } = getWidgetConfig();
+  const result = await postWidgetRequest("sendOtp", {
     widgetId,
     identifier: phone
-  });
+  }, authKey);
   const data = result.data || result;
   const requestId = [
     result.message,
@@ -36,6 +39,38 @@ export async function sendWidgetOtp(phone) {
   return requestId.trim();
 }
 
+export async function verifyWidgetOtp(requestId, otp) {
+  const { widgetId, authKey } = getWidgetConfig();
+  const result = await postWidgetRequest("verifyOtp", {
+    widgetId,
+    reqId: requestId,
+    otp
+  }, authKey);
+  const data = result.data || result;
+  const accessToken = [
+    result.accessToken,
+    result.access_token,
+    result["access-token"],
+    result.token,
+    data.accessToken,
+    data.access_token,
+    data["access-token"],
+    data.token,
+    typeof result.data === "string" && result.data.startsWith("eyJ")
+      ? result.data
+      : null,
+    typeof result.message === "string" && result.message.startsWith("eyJ")
+      ? result.message
+      : null,
+    typeof data.message === "string" && data.message.startsWith("eyJ")
+      ? data.message
+      : null
+  ].find((value) => typeof value === "string" && value.trim());
+
+  if (!accessToken) throw new Error("MSG91 did not return a verification access token");
+  return accessToken.trim();
+}
+
 export async function verifyWidgetAccessToken(accessToken) {
   const authKey = process.env.MSG91_AUTHKEY;
   if (!authKey) throw new Error("MSG91_AUTHKEY is not configured");
@@ -44,9 +79,10 @@ export async function verifyWidgetAccessToken(accessToken) {
     method: "POST",
     signal: AbortSignal.timeout(10000),
     headers: {
-      "Content-Type": "application/json"
+      "Content-Type": "application/json",
+      authkey: authKey
     },
-    body: JSON.stringify({ authkey: authKey, "access-token": accessToken })
+    body: JSON.stringify({ "access-token": accessToken })
   });
   const result = await response.json();
   if (!response.ok || result?.type !== "success") {
@@ -75,7 +111,7 @@ export function getAccessTokenRequestId(accessToken) {
 
 export function getWidgetConfig() {
   const widgetId = process.env.MSG91_WIDGET_ID;
-  const tokenAuth = process.env.MSG91_TOKEN_AUTH;
-  if (!widgetId || !tokenAuth) throw new Error("MSG91 widget configuration is incomplete");
-  return { widgetId, tokenAuth };
+  const authKey = process.env.MSG91_AUTHKEY;
+  if (!widgetId || !authKey) throw new Error("MSG91 widget configuration is incomplete");
+  return { widgetId, authKey };
 }
