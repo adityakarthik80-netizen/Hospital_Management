@@ -8,7 +8,19 @@ import userRoutes from "./routes/user.routes.js";
 import adminRoutes from "./routes/admin.routes.js";
 
 const app = express();
-app.use(cors({ origin: process.env.CLIENT_ORIGIN || "http://localhost:5173" }));
+const configuredOrigins = (process.env.CLIENT_ORIGIN || "http://localhost:5173")
+  .split(",")
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+app.use(cors({
+  origin(origin, callback) {
+    const isAllowed =
+      !origin ||
+      configuredOrigins.includes(origin) ||
+      /^https?:\/\/(localhost|127\.0\.0\.1):\d+$/.test(origin);
+    callback(isAllowed ? null : new Error("Origin not allowed by CORS"), isAllowed);
+  }
+}));
 app.use(express.json());
 app.get("/api/health", (_req, res) => res.json({ status: "ok", service: "hospital-api" }));
 app.use("/api/auth", authRoutes);
